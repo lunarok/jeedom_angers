@@ -80,6 +80,7 @@ class angers extends eqLogic {
 		$return['next'] = date('Y-m-d',strtotime('UTC +1 year'));
 		$return['binary'] = 0;
 		$return['tomorrow'] = 0;
+		$return['exception'] = 0;
 		log::add('angers', 'debug', 'Date - Today ' . $time);
 		log::add('angers', 'debug', 'Date - Tomorrow ' . $tomorrow);
 		foreach ($_result['records'] as $elt) {
@@ -103,6 +104,7 @@ class angers extends eqLogic {
 	}
 
 	public function pollen($_result) {
+		$return = array();
 		foreach ($_result['records'] as $elt) {
 			$return[$elt['fields']['name']] = $elt['fields']['state'];
 			$return['text' . $elt['fields']['name']] = $elt['fields']['value'];
@@ -111,6 +113,7 @@ class angers extends eqLogic {
 	}
 
 	public function polluant($_result) {
+		$return = array();
 		foreach ($_result['records'] as $elt) {
 			$return[$elt['fields']['sous_indice_2_polluant_name']] = $elt['fields']['sous_indice_2_valeur'];
 			$return['text' . $elt['fields']['sous_indice_2_polluant_name']] = $elt['fields']['sous_indice_2_indice'];
@@ -120,19 +123,38 @@ class angers extends eqLogic {
 	}
 
 	public function vigicrue($_result) {
-		$return['hauteur'] = $_result['records'][0]['fields']['hauteur'];
-		return $return;
+		return isset($_result['records'][0]['fields']['hauteur']) ? array('niveau' => $_result['records'][0]['fields']['hauteur']) : array();
 	}
 
 	public function callOpenData($_url) {
+		if ($_url == '') {
+			return array('records' => array());
+		}
 		$request_http = new com_http($_url);
-    $request_http->setNoReportError(true);
-    $return = $request_http->exec(15,2);
-		return json_decode($return, true);
+		$request_http->setNoReportError(true);
+		$return = json_decode((string) $request_http->exec(15,2), true);
+		if (!isset($return['records']) || !is_array($return['records'])) {
+			log::add('angers', 'error', __('Réponse invalide de data.angers.fr : ', __FILE__) . $_url);
+			return array('records' => array());
+		}
+		return $return;
+	}
+
+	/**
+	 * Met à jour une commande seulement si la donnée est présente dans la réponse
+	 */
+	public function updateIfSet($_logicalId, $_data, $_key) {
+		if (isset($_data[$_key])) {
+			$this->checkAndUpdateCmd($_logicalId, $_data[$_key]);
+		}
 	}
 
 	public function poubelleOM() {
-		$data = $this->findDates($this->callOpenData($this->getConfiguration('urlOM')));
+		$data = $this->callOpenData($this->getConfiguration('urlOM'));
+		if (count($data['records']) == 0) {
+			return;
+		}
+		$data = $this->findDates($data);
 		$this->checkAndUpdateCmd('om:previous', $data['previous']);
 		$this->checkAndUpdateCmd('om:next', $data['next']);
 		$this->checkAndUpdateCmd('om:binary', $data['binary']);
@@ -141,7 +163,11 @@ class angers extends eqLogic {
 	}
 
 	public function poubelleTri() {
-		$data = $this->findDates($this->callOpenData($this->getConfiguration('urlTri')));
+		$data = $this->callOpenData($this->getConfiguration('urlTri'));
+		if (count($data['records']) == 0) {
+			return;
+		}
+		$data = $this->findDates($data);
 		$this->checkAndUpdateCmd('tri:previous', $data['previous']);
 		$this->checkAndUpdateCmd('tri:next', $data['next']);
 		$this->checkAndUpdateCmd('tri:binary', $data['binary']);
@@ -151,63 +177,63 @@ class angers extends eqLogic {
 
 	public function resultCrue() {
 		$data = $this->vigicrue($this->callOpenData('https://data.angers.fr/api/records/1.0/search/?dataset=vigicrues-hauteurs-et-debits-des-cours-deau&q=&rows=1&facet=station_id&facet=lbstationhydro&facet=cdcommune&facet=timestamp&facet=cdzonehydro&facet=nom_com&facet=nom_reg&facet=nom_epci&facet=nom_dep'));
-		$this->checkAndUpdateCmd('crue:niveau', $data['niveau']);
+		$this->updateIfSet('crue:niveau', $data, 'niveau');
 	}
 
 	public function resultPolluant() {
 		$data = $this->polluant($this->callOpenData($this->getConfiguration('polluant')));
-		$this->checkAndUpdateCmd('polluant:PM25', $data['PM25']);
-		$this->checkAndUpdateCmd('polluant:PM10', $data['PM10']);
-		$this->checkAndUpdateCmd('polluant:SO2', $data['SO2']);
-		$this->checkAndUpdateCmd('polluant:O3', $data['O3']);
-		$this->checkAndUpdateCmd('polluant:textPM25', $data['textPM25']);
-		$this->checkAndUpdateCmd('polluant:textPM10', $data['textPM10']);
-		$this->checkAndUpdateCmd('polluant:textSO2', $data['textSO2']);
-		$this->checkAndUpdateCmd('polluant:textO3', $data['textO3']);
-		$this->checkAndUpdateCmd('polluant:couleurPM25', $data['couleurPM25']);
-		$this->checkAndUpdateCmd('polluant:couleurPM10', $data['couleurPM10']);
-		$this->checkAndUpdateCmd('polluant:couleurSO2', $data['couleurSO2']);
-		$this->checkAndUpdateCmd('polluant:couleurO3', $data['couleurO3']);
+		$this->updateIfSet('polluant:PM25', $data, 'PM25');
+		$this->updateIfSet('polluant:PM10', $data, 'PM10');
+		$this->updateIfSet('polluant:SO2', $data, 'SO2');
+		$this->updateIfSet('polluant:O3', $data, 'O3');
+		$this->updateIfSet('polluant:textPM25', $data, 'textPM25');
+		$this->updateIfSet('polluant:textPM10', $data, 'textPM10');
+		$this->updateIfSet('polluant:textSO2', $data, 'textSO2');
+		$this->updateIfSet('polluant:textO3', $data, 'textO3');
+		$this->updateIfSet('polluant:couleurPM25', $data, 'couleurPM25');
+		$this->updateIfSet('polluant:couleurPM10', $data, 'couleurPM10');
+		$this->updateIfSet('polluant:couleurSO2', $data, 'couleurSO2');
+		$this->updateIfSet('polluant:couleurO3', $data, 'couleurO3');
 	}
 
 	public function resultPollen() {
 		$data = $this->pollen($this->callOpenData('https://data.angers.fr/api/records/1.0/search/?dataset=pollinarium-sentinelle-angers&q=&rows=20&facet=group'));
-		$this->checkAndUpdateCmd('pollen:Armoise', $data['Armoise']);
-		$this->checkAndUpdateCmd('pollen:Saule', $data['Saule']);
-		$this->checkAndUpdateCmd('pollen:Fromental', $data['Fromental']);
-		$this->checkAndUpdateCmd('pollen:Noisetier', $data['Noisetier']);
-		$this->checkAndUpdateCmd('pollen:Frêne', $data['Frêne']);
-		$this->checkAndUpdateCmd('pollen:Flouve', $data['Flouve']);
-		$this->checkAndUpdateCmd('pollen:Bouleau', $data['Bouleau']);
-		$this->checkAndUpdateCmd('pollen:Chêne rouvre', $data['Chêne rouvre']);
-		$this->checkAndUpdateCmd('pollen:Plantain', $data['Plantain']);
-		$this->checkAndUpdateCmd('pollen:Dactyle', $data['Dactyle']);
-		$this->checkAndUpdateCmd('pollen:Bouleau', $data['Bouleau']);
-		$this->checkAndUpdateCmd('pollen:Aulne', $data['Aulne']);
-		$this->checkAndUpdateCmd('pollen:Cyprès', $data['Cyprès']);
-		$this->checkAndUpdateCmd('pollen:Peuplier', $data['Peuplier']);
-		$this->checkAndUpdateCmd('pollen:Ray-grass', $data['Ray-grass']);
-		$this->checkAndUpdateCmd('pollen:Vulpin', $data['Vulpin']);
-		$this->checkAndUpdateCmd('pollen:Houlque', $data['Houlque']);
-		$this->checkAndUpdateCmd('pollen:Fléole', $data['Fléole']);
-		$this->checkAndUpdateCmd('pollenText:Armoise', $data['textArmoise']);
-		$this->checkAndUpdateCmd('pollenText:Saule', $data['textSaule']);
-		$this->checkAndUpdateCmd('pollenText:Fromental', $data['textFromental']);
-		$this->checkAndUpdateCmd('pollenText:Noisetier', $data['textNoisetier']);
-		$this->checkAndUpdateCmd('pollenText:Frêne', $data['textFrêne']);
-		$this->checkAndUpdateCmd('pollenText:Flouve', $data['textFlouve']);
-		$this->checkAndUpdateCmd('pollenText:Bouleau', $data['textBouleau']);
-		$this->checkAndUpdateCmd('pollenText:Chêne rouvre', $data['textChêne rouvre']);
-		$this->checkAndUpdateCmd('pollenText:Plantain', $data['textPlantain']);
-		$this->checkAndUpdateCmd('pollenText:Dactyle', $data['textDactyle']);
-		$this->checkAndUpdateCmd('pollenText:Bouleau', $data['textBouleau']);
-		$this->checkAndUpdateCmd('pollenText:Aulne', $data['textAulne']);
-		$this->checkAndUpdateCmd('pollenText:Cyprès', $data['textCyprès']);
-		$this->checkAndUpdateCmd('pollenText:Peuplier', $data['textPeuplier']);
-		$this->checkAndUpdateCmd('pollenText:Ray-grass', $data['textRay-grass']);
-		$this->checkAndUpdateCmd('pollenText:Vulpin', $data['textVulpin']);
-		$this->checkAndUpdateCmd('pollenText:Houlque', $data['textHoulque']);
-		$this->checkAndUpdateCmd('pollenText:Fléole', $data['textFléole']);
+		$this->updateIfSet('pollen:Armoise', $data, 'Armoise');
+		$this->updateIfSet('pollen:Saule', $data, 'Saule');
+		$this->updateIfSet('pollen:Fromental', $data, 'Fromental');
+		$this->updateIfSet('pollen:Noisetier', $data, 'Noisetier');
+		$this->updateIfSet('pollen:Frêne', $data, 'Frêne');
+		$this->updateIfSet('pollen:Flouve', $data, 'Flouve');
+		$this->updateIfSet('pollen:Bouleau', $data, 'Bouleau');
+		$this->updateIfSet('pollen:Chêne rouvre', $data, 'Chêne rouvre');
+		$this->updateIfSet('pollen:Plantain', $data, 'Plantain');
+		$this->updateIfSet('pollen:Dactyle', $data, 'Dactyle');
+		$this->updateIfSet('pollen:Bouleau', $data, 'Bouleau');
+		$this->updateIfSet('pollen:Aulne', $data, 'Aulne');
+		$this->updateIfSet('pollen:Cyprès', $data, 'Cyprès');
+		$this->updateIfSet('pollen:Peuplier', $data, 'Peuplier');
+		$this->updateIfSet('pollen:Ray-grass', $data, 'Ray-grass');
+		$this->updateIfSet('pollen:Vulpin', $data, 'Vulpin');
+		$this->updateIfSet('pollen:Houlque', $data, 'Houlque');
+		$this->updateIfSet('pollen:Fléole', $data, 'Fléole');
+		$this->updateIfSet('pollenText:Armoise', $data, 'textArmoise');
+		$this->updateIfSet('pollenText:Saule', $data, 'textSaule');
+		$this->updateIfSet('pollenText:Fromental', $data, 'textFromental');
+		$this->updateIfSet('pollenText:Noisetier', $data, 'textNoisetier');
+		$this->updateIfSet('pollenText:Frêne', $data, 'textFrêne');
+		$this->updateIfSet('pollenText:Flouve', $data, 'textFlouve');
+		$this->updateIfSet('pollenText:Bouleau', $data, 'textBouleau');
+		$this->updateIfSet('pollenText:Chêne rouvre', $data, 'textChêne rouvre');
+		$this->updateIfSet('pollenText:Plantain', $data, 'textPlantain');
+		$this->updateIfSet('pollenText:Dactyle', $data, 'textDactyle');
+		$this->updateIfSet('pollenText:Bouleau', $data, 'textBouleau');
+		$this->updateIfSet('pollenText:Aulne', $data, 'textAulne');
+		$this->updateIfSet('pollenText:Cyprès', $data, 'textCyprès');
+		$this->updateIfSet('pollenText:Peuplier', $data, 'textPeuplier');
+		$this->updateIfSet('pollenText:Ray-grass', $data, 'textRay-grass');
+		$this->updateIfSet('pollenText:Vulpin', $data, 'textVulpin');
+		$this->updateIfSet('pollenText:Houlque', $data, 'textHoulque');
+		$this->updateIfSet('pollenText:Fléole', $data, 'textFléole');
 	}
 
 	public function toHtml($_version = 'dashboard') {
@@ -222,6 +248,7 @@ class angers extends eqLogic {
 		foreach ($this->getCmd('info') as $cmd) {
       $replace['#' . $cmd->getLogicalId() . '#'] = $cmd->execCmd();
 			if (strpos($cmd->getLogicalId(),'pollen:') !== false) {
+				$color = 'black';
 				switch ($cmd->execCmd()) {
 		      case '-1': $color = 'black'; break;
 		      case '0':  $color = 'black'; break;
@@ -234,8 +261,8 @@ class angers extends eqLogic {
 				$replace['#' . $cmd->getLogicalId() . 'Color#'] = $color;
 			}
     }
-		$replace['#om:color#'] = ($replace['#om:binary#'] == 1) ? 'green' : '';
-		$replace['#tri:color#'] = ($replace['#tri:binary#'] == 1) ? 'green' : '';
+		$replace['#om:color#'] = (isset($replace['#om:binary#']) && $replace['#om:binary#'] == 1) ? 'green' : '';
+		$replace['#tri:color#'] = (isset($replace['#tri:binary#']) && $replace['#tri:binary#'] == 1) ? 'green' : '';
 		return $this->postToHtml($_version, template_replace($replace, getTemplate('core', $version, 'angers', __CLASS__)));
 	}
 
